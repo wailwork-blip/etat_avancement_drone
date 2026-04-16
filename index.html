@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>État d'avancement — TIDDAS</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/togeojson/0.16.0/togeojson.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#21262d;--border:#30363d;
+  --text:#e6edf3;--text-muted:#7d8590;
+  --green:#2ea043;--green-light:#56d364;--green-bg:#0f2d1a;
+  --amber:#d29922;--amber-light:#e3b341;--amber-bg:#2d1f00;
+  --blue:#1f6feb;--blue-light:#58a6ff;--blue-bg:#0d2040;
+  --red:#da3633;--accent:#238636;--radius:6px;
+  --font-mono:'IBM Plex Mono',monospace;--font-sans:'IBM Plex Sans',sans-serif;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--font-sans)}
+.app{display:grid;grid-template-rows:48px 1fr;grid-template-columns:320px 1fr;height:100vh}
+
+.topbar{grid-column:1/-1;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:0 16px}
+.topbar-title{font-family:var(--font-mono);font-size:13px;font-weight:600;color:var(--green-light);letter-spacing:.05em}
+.topbar-sep{color:var(--border)}
+.topbar-date{font-size:12px;color:var(--text-muted);font-family:var(--font-mono)}
+.topbar-actions{margin-left:auto;display:flex;gap:6px}
+.btn{font-family:var(--font-sans);font-size:12px;padding:5px 12px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;transition:border-color .15s,background .15s}
+.btn:hover{border-color:var(--green);background:var(--green-bg);color:var(--green-light)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{border-color:var(--green);background:var(--green-bg);color:var(--green-light)}
+.btn.primary:hover{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.dxf{border-color:var(--amber);background:var(--amber-bg);color:var(--amber-light)}
+
+.sidebar{background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.sidebar-section{padding:10px 14px;border-bottom:1px solid var(--border)}
+.sidebar-label{font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;font-family:var(--font-mono)}
+
+.drop-zone{border:1.5px dashed var(--border);border-radius:var(--radius);padding:8px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s;position:relative;margin-bottom:5px}
+.drop-zone:hover,.drop-zone.drag{border-color:var(--blue-light);background:var(--blue-bg)}
+.drop-zone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
+.drop-icon{font-size:16px}
+.drop-text{font-size:11px;color:var(--text-muted)}
+.drop-text strong{color:var(--blue-light)}
+.file-loaded{font-size:11px;color:var(--green-light);display:flex;align-items:center;gap:5px;padding:2px 0}
+
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.stat-card{background:var(--surface2);border-radius:var(--radius);padding:7px 10px;border:1px solid var(--border)}
+.stat-card-label{font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-bottom:2px}
+.stat-card-val{font-size:17px;font-weight:600;font-family:var(--font-mono)}
+.val-green{color:var(--green-light)}.val-amber{color:var(--amber-light)}.val-blue{color:var(--blue-light)}.val-muted{color:var(--text-muted)}
+.prog-block{margin-bottom:6px}
+.prog-header{display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-bottom:3px;font-family:var(--font-mono)}
+.prog-track{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;border:1px solid var(--border)}
+.prog-fill{height:100%;border-radius:3px;transition:width .4s}
+.prog-green{background:var(--green)}.prog-amber{background:var(--amber)}
+
+.legend-row{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);margin-bottom:4px}
+.legend-dot{width:10px;height:10px;border-radius:2px;flex-shrink:0}
+
+.zone-list{flex:1;overflow-y:auto;padding:4px 0}
+.zone-list::-webkit-scrollbar{width:4px}
+.zone-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.zone-item{display:flex;align-items:center;gap:8px;padding:6px 14px;cursor:pointer;font-size:12px;transition:background .1s}
+.zone-item:hover{background:var(--surface2)}
+.zone-item.selected{background:var(--blue-bg);border-left:2px solid var(--blue-light);padding-left:12px}
+.zone-name{font-family:var(--font-mono);font-weight:600;font-size:12px;min-width:55px}
+.zone-dots{display:flex;gap:4px}
+.zdot{width:8px;height:8px;border-radius:2px;border:1px solid var(--border)}
+.zdot.done{background:var(--green);border-color:var(--green)}
+.zdot.inprog{background:var(--amber);border-color:var(--amber)}
+.zone-label{font-size:11px;color:var(--text-muted);margin-left:auto}
+
+.filter-row{display:flex;gap:4px;flex-wrap:wrap}
+.filter-btn{font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:transparent;color:var(--text-muted);cursor:pointer;font-family:var(--font-mono);transition:all .15s}
+.filter-btn.active{background:var(--surface2);color:var(--text);border-color:var(--text-muted)}
+
+#map{background:#0a0f14;position:relative}
+.leaflet-container{background:#0a0f14!important}
+.leaflet-control-zoom a{background:var(--surface2)!important;color:var(--text)!important;border-color:var(--border)!important}
+.leaflet-control-attribution{background:rgba(13,17,23,.7)!important;color:var(--text-muted)!important;font-size:9px!important}
+
+.panel{position:absolute;top:12px;right:12px;z-index:1000;width:260px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.5);display:none;flex-direction:column;overflow:hidden}
+.panel.open{display:flex}
+.panel-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--border);background:var(--surface2)}
+.panel-head-name{font-family:var(--font-mono);font-weight:600;font-size:14px;color:var(--green-light)}
+.panel-close{background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;line-height:1}
+.panel-close:hover{color:var(--text)}
+.panel-body{padding:14px}
+.panel-task{margin-bottom:12px}
+.panel-task-label{font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-bottom:6px;text-transform:uppercase;letter-spacing:.08em}
+.state-btns{display:flex;gap:6px}
+.state-btn{flex:1;font-size:11px;padding:6px 4px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface2);color:var(--text-muted);cursor:pointer;text-align:center;font-family:var(--font-mono);transition:all .15s}
+.state-btn:hover{border-color:var(--text-muted);color:var(--text)}
+.state-btn.s-inprog.active{border-color:var(--amber);background:var(--amber-bg);color:var(--amber-light)}
+.state-btn.s-done.active{border-color:var(--green);background:var(--green-bg);color:var(--green-light)}
+.state-btn.s-todo.active{border-color:var(--border);background:var(--surface);color:var(--text)}
+.panel-note textarea{width:100%;font-size:11px;font-family:var(--font-mono);background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:6px 8px;resize:vertical;min-height:50px;outline:none}
+.panel-note textarea:focus{border-color:var(--blue-light)}
+.panel-date{font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-top:4px}
+.panel-save{margin-top:10px;width:100%;padding:8px;border-radius:var(--radius);border:1px solid var(--green);background:var(--green-bg);color:var(--green-light);font-size:12px;cursor:pointer;transition:all .15s}
+.panel-save:hover{background:var(--accent);border-color:var(--accent);color:#fff}
+
+.map-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-muted);gap:10px}
+.map-placeholder-icon{font-size:40px;opacity:.3}
+.map-placeholder-text{font-size:13px;font-family:var(--font-mono)}
+
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--surface);border:1px solid var(--green);color:var(--green-light);font-size:12px;font-family:var(--font-mono);padding:8px 18px;border-radius:20px;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;z-index:9999}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="topbar">
+    <div class="topbar-title">TIDDAS // AVANCEMENT</div>
+    <div class="topbar-sep">|</div>
+    <div class="topbar-date" id="topbar-date"></div>
+    <div class="topbar-actions">
+      <button class="btn" onclick="exportJSON()">⬇ JSON</button>
+      <button class="btn" id="btn-pdf" onclick="exportPDF()">⬇ PDF</button>
+      <button class="btn primary" onclick="document.getElementById('kml-top').click()">🗺 KML</button>
+      <input type="file" id="kml-top" accept=".kml,.kmz" style="display:none" onchange="loadKML(this)"/>
+      <button class="btn dxf" onclick="document.getElementById('dxf-top').click()">📐 DXF</button>
+      <input type="file" id="dxf-top" accept=".dxf" style="display:none" onchange="loadDXF(this)"/>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Fichiers</div>
+      <div class="drop-zone" id="dz-kml">
+        <input type="file" accept=".kml,.kmz" onchange="loadKML(this)"/>
+        <div class="drop-icon">🗺</div>
+        <div class="drop-text">Glissez <strong>.kml</strong> ici</div>
+      </div>
+      <div class="file-loaded" id="kml-status" style="display:none">✔ <span id="kml-name"></span> — <span id="kml-count"></span> zones</div>
+      <div class="drop-zone" id="dz-dxf">
+        <input type="file" accept=".dxf" onchange="loadDXF(this)"/>
+        <div class="drop-icon">📐</div>
+        <div class="drop-text">Glissez <strong>.dxf</strong> ici</div>
+      </div>
+      <div class="file-loaded" id="dxf-status" style="display:none">✔ <span id="dxf-name"></span></div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Statistiques</div>
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-card-label">P. de vue</div><div class="stat-card-val val-green" id="st-pdv">—</div></div>
+        <div class="stat-card"><div class="stat-card-label">Levé RTK</div><div class="stat-card-val val-amber" id="st-rtk">—</div></div>
+        <div class="stat-card"><div class="stat-card-label">Réalisées</div><div class="stat-card-val val-blue" id="st-done">—</div></div>
+        <div class="stat-card"><div class="stat-card-label">Restantes</div><div class="stat-card-val val-muted" id="st-todo">—</div></div>
+      </div>
+      <div style="margin-top:8px">
+        <div class="prog-block">
+          <div class="prog-header"><span>Prise de vue</span><span id="pb-pdv-txt">0%</span></div>
+          <div class="prog-track"><div class="prog-fill prog-green" id="pb-pdv" style="width:0%"></div></div>
+        </div>
+        <div class="prog-block">
+          <div class="prog-header"><span>Levé RTK</span><span id="pb-rtk-txt">0%</span></div>
+          <div class="prog-track"><div class="prog-fill prog-amber" id="pb-rtk" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Légende</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#2ea043"></div>Réalisé (PDV + RTK)</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#d29922"></div>En cours (partiel)</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#1f6feb40;border:1.5px solid #58a6ff"></div>À faire</div>
+    </div>
+
+    <div class="sidebar-section" style="padding-bottom:7px">
+      <div class="sidebar-label">Zones</div>
+      <div class="filter-row">
+        <button class="filter-btn active" onclick="setFilter('all',this)">Toutes</button>
+        <button class="filter-btn" onclick="setFilter('done',this)">Réalisées</button>
+        <button class="filter-btn" onclick="setFilter('inprog',this)">En cours</button>
+        <button class="filter-btn" onclick="setFilter('todo',this)">À faire</button>
+      </div>
+    </div>
+    <div class="zone-list" id="zone-list">
+      <div style="padding:18px;text-align:center;font-size:12px;color:var(--text-muted);font-family:var(--font-mono)">Chargez un KML ou DXF</div>
+    </div>
+  </div>
+
+  <div id="map">
+    <div class="map-placeholder" id="map-ph">
+      <div class="map-placeholder-icon">🌍</div>
+      <div class="map-placeholder-text">Chargez un fichier KML ou DXF</div>
+    </div>
+    <div class="panel" id="panel">
+      <div class="panel-head">
+        <div class="panel-head-name" id="panel-name">Zone</div>
+        <button class="panel-close" onclick="closePanel()">×</button>
+      </div>
+      <div class="panel-body">
+        <div class="panel-task">
+          <div class="panel-task-label">Prise de vue</div>
+          <div class="state-btns">
+            <button class="state-btn s-todo" onclick="setState('pdv','todo')">À faire</button>
+            <button class="state-btn s-inprog" onclick="setState('pdv','inprog')">En cours</button>
+            <button class="state-btn s-done" onclick="setState('pdv','done')">Réalisé</button>
+          </div>
+        </div>
+        <div class="panel-task">
+          <div class="panel-task-label">Levé RTK</div>
+          <div class="state-btns">
+            <button class="state-btn s-todo" onclick="setState('rtk','todo')">À faire</button>
+            <button class="state-btn s-inprog" onclick="setState('rtk','inprog')">En cours</button>
+            <button class="state-btn s-done" onclick="setState('rtk','done')">Réalisé</button>
+          </div>
+        </div>
+        <div class="panel-note">
+          <div class="panel-task-label">Note</div>
+          <textarea id="panel-note" placeholder="Observations…"></textarea>
+        </div>
+        <div class="panel-date" id="panel-date"></div>
+        <button class="panel-save" onclick="saveZone()">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ── STATE ── */
+let zones={},layers={},geoData={},currentZone=null,currentFilter='all';
+let map=null,kmlGroup=null,dxfGroup=null;
+
+document.getElementById('topbar-date').textContent=
+  new Date().toLocaleDateString('fr-FR',{weekday:'short',year:'numeric',month:'long',day:'numeric'});
+
+function saveLocal(){try{localStorage.setItem('tiddas_v3',JSON.stringify(zones));}catch(e){}}
+function loadLocal(){try{const d=localStorage.getItem('tiddas_v3');if(d)zones=JSON.parse(d);}catch(e){}}
+loadLocal();
+
+/* ── MAP ── */
+function initMap(){
+  if(map)return;
+  document.getElementById('map-ph').style.display='none';
+  map=L.map('map');
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'© OSM, © Carto',maxZoom:19}).addTo(map);
+  kmlGroup=L.layerGroup().addTo(map);
+  dxfGroup=L.layerGroup().addTo(map);
+}
+
+function fitAll(){
+  try{
+    const all=[...kmlGroup.getLayers(),...dxfGroup.getLayers()]
+      .map(l=>{try{return l.getBounds?l.getBounds():null;}catch(e){return null;}})
+      .filter(b=>b&&b.isValid());
+    if(all.length){const b=all.reduce((a,c)=>a.extend(c),all[0]);map.fitBounds(b,{padding:[30,30]});}
+  }catch(e){}
+}
+
+/* ── STYLE ── */
+function gStyle(id){
+  const z=zones[id]||{pdv:'todo',rtk:'todo'};
+  const done=z.pdv==='done'&&z.rtk==='done';
+  const inp=!done&&(z.pdv!=='todo'||z.rtk!=='todo');
+  return{color:done?'#2ea043':inp?'#d29922':'#1f6feb',fillColor:done?'#2ea04335':inp?'#d2992225':'#1f6feb20',weight:done||inp?2:1.5,fillOpacity:1,opacity:1};
+}
+function refreshStyle(id){if(layers[id])try{layers[id].setStyle(gStyle(id));}catch(e){}}
+
+/* ── KML ── */
+function loadKML(input){
+  const f=input.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=e=>{
+    const kml=new DOMParser().parseFromString(e.target.result,'application/xml');
+    const gj=toGeoJSON.kml(kml);
+    initMap(); kmlGroup.clearLayers();
+    const feats=(gj.features||[]).filter(f=>f.geometry);
+    if(!feats.length){toast('Aucune zone dans le KML');return;}
+    feats.forEach((f,i)=>{
+      const id=((f.properties&&(f.properties.name||f.properties.Name))||'Zone_'+(i+1)).trim();
+      geoData[id]=f;
+      if(!zones[id])zones[id]={pdv:'todo',rtk:'todo',note:'',updatedAt:null};
+      const layer=L.geoJSON(f,{style:()=>gStyle(id),
+        onEachFeature:(_,l)=>{
+          l.on('click',()=>openPanel(id,l));
+          l.bindTooltip(id,{permanent:false,direction:'center',className:'kml-tt'});
+        }
+      }).addTo(kmlGroup);
+      layers[id]=layer;
+    });
+    fitAll();
+    document.getElementById('kml-status').style.display='flex';
+    document.getElementById('kml-name').textContent=f.name;
+    document.getElementById('kml-count').textContent=feats.length;
+    saveLocal();updateStats();renderList();
+    toast(feats.length+' zones KML chargées');
+  };
+  r.readAsText(f); input.value='';
+}
+
+/* ── DXF ── */
+function loadDXF(input){
+  const f=input.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=e=>{parseDXF(e.target.result,f.name);};
+  r.readAsText(f); input.value='';
+}
+
+function parseDXF(txt,fname){
+  initMap(); dxfGroup.clearLayers();
+  const lines=txt.split(/\r?\n/).map(s=>s.trim());
+  let i=0;
+  // Jump to ENTITIES
+  while(i<lines.length){
+    if(lines[i]==='0'&&lines[i+1]==='SECTION'){
+      i+=2;
+      if(lines[i]==='ENTITIES'){i+=2;break;}
+    }
+    i++;
+  }
+
+  const polylines=[]; // {layer, pts:[{x,y}], closed}
+  const texts=[];     // {x,y,text,layer}
+
+  while(i<lines.length){
+    const code=parseInt(lines[i]);
+    const val=(lines[i+1]||'').trim();
+    if(code===0){
+      if(val==='ENDSEC'||val==='EOF')break;
+
+      if(val==='LWPOLYLINE'||val==='POLYLINE'||val==='SPLINE'){
+        i+=2;
+        const ent={layer:'0',pts:[],closed:false};
+        let cx=null,cy=null;
+        while(i<lines.length){
+          const c=parseInt(lines[i]),v=(lines[i+1]||'').trim();
+          if(c===0)break;
+          if(c===8)ent.layer=v;
+          if(c===70&&(parseInt(v)&1))ent.closed=true;
+          if(c===10){if(cx!==null&&cy!==null)ent.pts.push({x:parseFloat(cx),y:parseFloat(cy)});cx=v;}
+          if(c===20)cy=v;
+          i+=2;
+        }
+        if(cx!==null&&cy!==null)ent.pts.push({x:parseFloat(cx),y:parseFloat(cy)});
+        if(ent.pts.length>=2)polylines.push(ent);
+        continue;
+      }
+
+      if(val==='LINE'){
+        i+=2;
+        const ent={layer:'0',pts:[]};
+        let x1=null,y1=null,x2=null,y2=null;
+        while(i<lines.length){
+          const c=parseInt(lines[i]),v=(lines[i+1]||'').trim();
+          if(c===0)break;
+          if(c===8)ent.layer=v;
+          if(c===10)x1=v; if(c===20)y1=v;
+          if(c===11)x2=v; if(c===21)y2=v;
+          i+=2;
+        }
+        if(x1&&y1&&x2&&y2){ent.pts=[{x:parseFloat(x1),y:parseFloat(y1)},{x:parseFloat(x2),y:parseFloat(y2)}];polylines.push(ent);}
+        continue;
+      }
+
+      if(val==='TEXT'||val==='MTEXT'){
+        i+=2;
+        const ent={x:0,y:0,text:'',layer:'0'};
+        while(i<lines.length){
+          const c=parseInt(lines[i]),v=(lines[i+1]||'').trim();
+          if(c===0)break;
+          if(c===8)ent.layer=v;
+          if(c===10)ent.x=parseFloat(v);
+          if(c===20)ent.y=parseFloat(v);
+          if(c===1||c===3)ent.text+=v;
+          i+=2;
+        }
+        if(ent.text)texts.push(ent);
+        continue;
+      }
+    }
+    i+=2;
+  }
+
+  if(!polylines.length){toast('Aucune polyligne dans le DXF');return;}
+
+  // Detect coordinate range
+  const allX=polylines.flatMap(p=>p.pts.map(pt=>pt.x));
+  const allY=polylines.flatMap(p=>p.pts.map(pt=>pt.y));
+  const minX=Math.min(...allX),maxX=Math.max(...allX);
+  const minY=Math.min(...allY),maxY=Math.max(...allY);
+  const isGeo=minX>=-180&&maxX<=180&&minY>=-90&&maxY<=90;
+
+  // If projected coordinates, convert via simple affine to geo
+  // We use Morocco approximate center as anchor
+  const REF_LAT=31.5,REF_LON=-6.5;
+  function toGeo(x,y){
+    if(isGeo)return[y,x];
+    // Linear mapping: assume meters, center of bounding box → ref
+    const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+    const lon=REF_LON+(x-cx)/111320/Math.cos(REF_LAT*Math.PI/180);
+    const lat=REF_LAT+(y-cy)/111320;
+    return[lat,lon];
+  }
+
+  // Group polylines by layer → one zone per layer
+  const byLayer={};
+  polylines.forEach(p=>{
+    if(!byLayer[p.layer])byLayer[p.layer]=[];
+    byLayer[p.layer].push(p);
+  });
+
+  // Build text label map (layer → text or nearest text to centroid)
+  const textByLayer={};
+  texts.forEach(t=>{textByLayer[t.layer]=t.text.replace(/[{}\\|]/g,'').trim();});
+
+  let count=0;
+  Object.entries(byLayer).forEach(([ln,plines])=>{
+    const id=textByLayer[ln]||ln;
+    if(!zones[id])zones[id]={pdv:'todo',rtk:'todo',note:'',updatedAt:null};
+
+    // Build rings
+    plines.forEach(pl=>{
+      if(pl.pts.length<2)return;
+      const latlngs=pl.pts.map(pt=>toGeo(pt.x,pt.y));
+      const isPolygon=pl.closed||pl.pts.length>=3;
+
+      const leafLayer=isPolygon
+        ?L.polygon(latlngs,{...gStyle(id)})
+        :L.polyline(latlngs,{color:'#58a6ff',weight:1.5});
+
+      leafLayer.on('click',()=>openPanel(id,leafLayer));
+      leafLayer.bindTooltip(id,{permanent:false,className:'kml-tt'});
+      leafLayer.addTo(dxfGroup);
+      layers[id]=leafLayer;
+
+      // Store in geoData for PDF
+      if(!geoData[id]){
+        const coords=pl.pts.map(pt=>isGeo?[pt.x,pt.y]:[
+          REF_LON+(pt.x-(minX+maxX)/2)/111320/Math.cos(REF_LAT*Math.PI/180),
+          REF_LAT+(pt.y-(minY+maxY)/2)/111320
+        ]);
+        geoData[id]={type:'Feature',properties:{name:id},
+          geometry:{type:'Polygon',coordinates:[coords]}};
+      }
+    });
+    count++;
+  });
+
+  if(!count){toast('Aucune zone exploitable');return;}
+  fitAll();
+  document.getElementById('dxf-status').style.display='flex';
+  document.getElementById('dxf-name').textContent=fname+' ('+count+' couches)';
+  saveLocal();updateStats();renderList();
+  toast(count+' couches DXF chargées');
+}
+
+/* ── PANEL ── */
+function openPanel(id,_layer){
+  currentZone=id;
+  const z=zones[id];
+  document.getElementById('panel-name').textContent=id;
+  document.getElementById('panel-note').value=z.note||'';
+  document.getElementById('panel-date').textContent=z.updatedAt?'Mis à jour le '+new Date(z.updatedAt).toLocaleString('fr-FR'):'';
+  refreshPanelBtns();
+  document.getElementById('panel').classList.add('open');
+  document.querySelectorAll('.zone-item').forEach(el=>el.classList.toggle('selected',el.dataset.id===id));
+}
+function closePanel(){
+  document.getElementById('panel').classList.remove('open');
+  currentZone=null;
+  document.querySelectorAll('.zone-item').forEach(el=>el.classList.remove('selected'));
+}
+function refreshPanelBtns(){
+  if(!currentZone)return;
+  const z=zones[currentZone];
+  ['pdv','rtk'].forEach((task,ti)=>{
+    const btns=document.querySelectorAll('.panel-task')[ti].querySelectorAll('.state-btn');
+    btns.forEach(b=>b.classList.remove('active'));
+    const idx={todo:0,inprog:1,done:2}[z[task]];
+    if(btns[idx])btns[idx].classList.add('active');
+  });
+}
+function setState(task,state){
+  if(!currentZone)return;
+  zones[currentZone][task]=state;
+  refreshPanelBtns();
+}
+function saveZone(){
+  if(!currentZone)return;
+  zones[currentZone].note=document.getElementById('panel-note').value;
+  zones[currentZone].updatedAt=new Date().toISOString();
+  document.getElementById('panel-date').textContent='Mis à jour le '+new Date().toLocaleString('fr-FR');
+  saveLocal();refreshStyle(currentZone);updateStats();renderList();
+  toast('Zone '+currentZone+' enregistrée');
+}
+
+/* ── STATS ── */
+function updateStats(){
+  const ids=Object.keys(zones),n=ids.length;if(!n)return;
+  const pdvD=ids.filter(id=>zones[id].pdv==='done').length;
+  const rtkD=ids.filter(id=>zones[id].rtk==='done').length;
+  const pdvI=ids.filter(id=>zones[id].pdv==='inprog').length;
+  const rtkI=ids.filter(id=>zones[id].rtk==='inprog').length;
+  const fDone=ids.filter(id=>zones[id].pdv==='done'&&zones[id].rtk==='done').length;
+  const fTodo=ids.filter(id=>zones[id].pdv==='todo'&&zones[id].rtk==='todo').length;
+  const pp=Math.round((pdvD+pdvI*.5)/n*100);
+  const rp=Math.round((rtkD+rtkI*.5)/n*100);
+  document.getElementById('st-pdv').textContent=pp+'%';
+  document.getElementById('st-rtk').textContent=rp+'%';
+  document.getElementById('st-done').textContent=fDone+'/'+n;
+  document.getElementById('st-todo').textContent=fTodo;
+  document.getElementById('pb-pdv').style.width=pp+'%';
+  document.getElementById('pb-rtk').style.width=rp+'%';
+  document.getElementById('pb-pdv-txt').textContent=pp+'%';
+  document.getElementById('pb-rtk-txt').textContent=rp+'%';
+}
+
+/* ── LIST ── */
+function renderList(){
+  const ids=Object.keys(zones).sort((a,b)=>{
+    const na=parseInt(a.replace(/\D/g,''))||0,nb=parseInt(b.replace(/\D/g,''))||0;
+    return na-nb||a.localeCompare(b);
+  });
+  const c=document.getElementById('zone-list');c.innerHTML='';
+  ids.forEach(id=>{
+    const z=zones[id],done=z.pdv==='done'&&z.rtk==='done',inp=!done&&(z.pdv!=='todo'||z.rtk!=='todo');
+    const ov=done?'done':inp?'inprog':'todo';
+    if(currentFilter!=='all'&&currentFilter!==ov)return;
+    const el=document.createElement('div');el.className='zone-item';el.dataset.id=id;
+    el.innerHTML=`<span class="zone-name">${id}</span>
+      <div class="zone-dots"><div class="zdot ${z.pdv}"></div><div class="zdot ${z.rtk}"></div></div>
+      <span class="zone-label">${ov==='done'?'✔':ov==='inprog'?'…':''}</span>`;
+    el.onclick=()=>{
+      const l=layers[id];
+      if(l)try{const b=l.getBounds();if(b.isValid())map.fitBounds(b,{maxZoom:15,padding:[50,50]});}catch(e){}
+      openPanel(id,null);
+    };
+    c.appendChild(el);
+  });
+  if(!c.children.length)c.innerHTML='<div style="padding:14px;text-align:center;font-size:11px;color:var(--text-muted);font-family:var(--font-mono)">Aucune zone</div>';
+}
+function setFilter(f,btn){
+  currentFilter=f;
+  document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');renderList();
+}
+
+/* ── DRAG DROP ── */
+['dz-kml','dz-dxf'].forEach(dzId=>{
+  const dz=document.getElementById(dzId);
+  dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag')});
+  dz.addEventListener('dragleave',()=>dz.classList.remove('drag'));
+  dz.addEventListener('drop',e=>{
+    e.preventDefault();dz.classList.remove('drag');
+    const f=e.dataTransfer.files[0];if(!f)return;
+    if(dzId==='dz-kml')loadKML({files:[f]});else loadDXF({files:[f]});
+  });
+});
+
+/* ── JSON EXPORT ── */
+function exportJSON(){
+  if(!Object.keys(zones).length){toast('Aucune donnée');return;}
+  const blob=new Blob([JSON.stringify({exportDate:new Date().toISOString(),zones},null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='avancement_'+new Date().toISOString().split('T')[0]+'.json';a.click();
+}
+
+/* ── TOAST ── */
+function toast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2800);
+}
+
+/* ══════════════════════════════════════════
+   PDF EXPORT — 2 pages: Carte géo + Tableau
+══════════════════════════════════════════ */
+function exportPDF(){
+  if(!Object.keys(zones).length){toast('Aucune donnée — chargez un KML ou DXF');return;}
+  const btn=document.getElementById('btn-pdf');
+  btn.textContent='⏳ PDF...';btn.disabled=true;
+  setTimeout(()=>{
+    try{_buildPDF();}catch(e){console.error(e);toast('Erreur: '+e.message);}
+    btn.textContent='⬇ PDF';btn.disabled=false;
+  },80);
+}
+
+function _buildPDF(){
+  const {jsPDF}=window.jspdf;
+  const today=new Date();
+  const dateStr=today.toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
+
+  const ids=Object.keys(zones).sort((a,b)=>{
+    const na=parseInt(a.replace(/\D/g,''))||0,nb=parseInt(b.replace(/\D/g,''))||0;
+    return na-nb||a.localeCompare(b);
+  });
+  const n=ids.length||1;
+  const pdvD=ids.filter(id=>zones[id].pdv==='done').length;
+  const rtkD=ids.filter(id=>zones[id].rtk==='done').length;
+  const pdvI=ids.filter(id=>zones[id].pdv==='inprog').length;
+  const rtkI=ids.filter(id=>zones[id].rtk==='inprog').length;
+  const pdvPct=Math.round((pdvD+pdvI*.5)/n*100);
+  const rtkPct=Math.round((rtkD+rtkI*.5)/n*100);
+  const totalHa=20913;
+  const surfReal=Math.round(totalHa*rtkD/n);
+  const surfRest=totalHa-surfReal;
+  const jPDV=+((n-pdvD)*(totalHa/n)/2000).toFixed(2);
+  const jRTK=+((n-rtkD)*(totalHa/n)/1440).toFixed(2);
+
+  const G='#00b050',OR='#ffc000',BL='#0070c0',RD='#dc3232';
+  const W=2480,H=3508; // A4 @300dpi
+
+  /* ─── PAGE 1 : CARTE GÉOGRAPHIQUE ─── */
+  const cv1=document.createElement('canvas');cv1.width=W;cv1.height=H;
+  const c1=cv1.getContext('2d');
+  c1.fillStyle='#f0f4f8';c1.fillRect(0,0,W,H);
+
+  // Right title band
+  const TBW=190;
+  c1.fillStyle=BL;c1.fillRect(W-TBW,0,TBW,H);
+  c1.save();c1.translate(W-TBW/2,H*0.38);c1.rotate(-Math.PI/2);
+  c1.fillStyle='white';c1.font='bold 52px Arial';c1.textAlign='center';c1.textBaseline='middle';
+  c1.fillText("État D'avancement du projet TIDDAS",0,0);
+  c1.restore();
+  c1.save();c1.translate(W-TBW/2,H*0.62);c1.rotate(-Math.PI/2);
+  c1.fillStyle='white';c1.font='34px Arial';c1.textAlign='center';c1.textBaseline='middle';
+  c1.fillText('-- au '+dateStr,0,0);
+  c1.restore();
+
+  // Map area bounds
+  const MX=20,MY=60,MW=W-TBW-40,MH=H-180;
+
+  // Compute geographic bounding box
+  const featIds=ids.filter(id=>geoData[id]&&geoData[id].geometry);
+  let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
+
+  function getRing(geom){
+    if(geom.type==='Polygon') return geom.coordinates[0];
+    if(geom.type==='MultiPolygon') return geom.coordinates[0][0];
+    if(geom.type==='LineString') return geom.coordinates;
+    if(geom.type==='MultiLineString') return geom.coordinates[0];
+    return[];
+  }
+  function getAllRings(geom){
+    if(geom.type==='Polygon') return geom.coordinates;
+    if(geom.type==='MultiPolygon') return geom.coordinates.map(r=>r[0]);
+    if(geom.type==='LineString') return [geom.coordinates];
+    if(geom.type==='MultiLineString') return geom.coordinates;
+    return[];
+  }
+
+  featIds.forEach(id=>{
+    getRing(geoData[id].geometry).forEach(([lon,lat])=>{
+      if(isFinite(lon)&&isFinite(lat)){
+        minLon=Math.min(minLon,lon);maxLon=Math.max(maxLon,lon);
+        minLat=Math.min(minLat,lat);maxLat=Math.max(maxLat,lat);
+      }
+    });
+  });
+
+  if(!featIds.length||!isFinite(minLon)){
+    // No geometry available
+    c1.fillStyle='#ddd';c1.fillRect(MX,MY,MW,MH);
+    c1.fillStyle='#999';c1.font='32px Arial';c1.textAlign='center';c1.textBaseline='middle';
+    c1.fillText('Carte non disponible — aucune géométrie chargée',MX+MW/2,MY+MH/2);
+  } else {
+    const pad=Math.max((maxLon-minLon),(maxLat-minLat))*0.04;
+    minLon-=pad;maxLon+=pad;minLat-=pad;maxLat+=pad;
+    const sX=MW/(maxLon-minLon),sY=MH/(maxLat-minLat);
+    const sc=Math.min(sX,sY);
+    const oX=MX+(MW-(maxLon-minLon)*sc)/2;
+    const oY=MY+(MH-(maxLat-minLat)*sc)/2;
+    function g2c(lon,lat){return[oX+(lon-minLon)*sc,oY+(maxLat-lat)*sc];}
+
+    // Map bg
+    c1.fillStyle='#dce8f0';c1.fillRect(MX,MY,MW,MH);
+
+    // Draw zones
+    featIds.forEach(id=>{
+      const z=zones[id];
+      const done=z.pdv==='done'&&z.rtk==='done';
+      const inp=!done&&(z.pdv!=='todo'||z.rtk!=='todo');
+      const rings=getAllRings(geoData[id].geometry);
+      rings.forEach(ring=>{
+        if(!ring||ring.length<2)return;
+        c1.beginPath();
+        ring.forEach(([lon,lat],i)=>{const[px,py]=g2c(lon,lat);i===0?c1.moveTo(px,py):c1.lineTo(px,py);});
+        c1.closePath();
+        c1.fillStyle=done?'rgba(0,176,80,0.5)':inp?'rgba(255,192,0,0.5)':'rgba(31,111,235,0.2)';
+        c1.fill();
+        c1.strokeStyle=done?G:inp?OR:BL;
+        c1.lineWidth=done||inp?3:1.5;
+        c1.stroke();
+      });
+
+      // Label at centroid
+      try{
+        const ring0=getRing(geoData[id].geometry);
+        if(ring0.length){
+          const cLon=ring0.reduce((s,p)=>s+p[0],0)/ring0.length;
+          const cLat=ring0.reduce((s,p)=>s+p[1],0)/ring0.length;
+          const[lx,ly]=g2c(cLon,cLat);
+          const fs=Math.max(12,Math.min(26,sc*0.003));
+          // White halo
+          c1.fillStyle='rgba(255,255,255,0.75)';
+          c1.font=`bold ${fs}px Arial`;c1.textAlign='center';c1.textBaseline='middle';
+          [[-1,0],[1,0],[0,-1],[0,1]].forEach(([dx,dy])=>c1.fillText(id,lx+dx*1.5,ly+dy*1.5));
+          c1.fillStyle='#001a5e';c1.fillText(id,lx,ly);
+        }
+      }catch(e){}
+    });
+
+    // Map border
+    c1.strokeStyle='#888';c1.lineWidth=2;c1.strokeRect(MX,MY,MW,MH);
+  }
+
+  // Legend bar
+  const LY=MY+MH+24;
+  c1.fillStyle='#333';c1.font='bold 22px Arial';c1.textAlign='left';c1.textBaseline='middle';
+  c1.fillText('Légende :',MX,LY+14);
+  [[G,'Réalisé (PDV+RTK)'],[OR,'En cours'],[BL,'À faire']].forEach(([col,lbl],i)=>{
+    const lx=MX+130+i*310;
+    c1.fillStyle=col;c1.fillRect(lx,LY,26,26);
+    c1.strokeStyle='#888';c1.lineWidth=1;c1.strokeRect(lx,LY,26,26);
+    c1.fillStyle='#333';c1.font='22px Arial';c1.fillText(lbl,lx+32,LY+13);
+  });
+
+  /* ─── PAGE 2 : TABLEAU RÉCAPITULATIF ─── */
+  const cv2=document.createElement('canvas');cv2.width=W;cv2.height=H;
+  const c2=cv2.getContext('2d');
+  c2.fillStyle='#f5f5f5';c2.fillRect(0,0,W,H);
+
+  // Right band
+  c2.fillStyle=BL;c2.fillRect(W-TBW,0,TBW,H);
+  c2.save();c2.translate(W-TBW/2,H*0.38);c2.rotate(-Math.PI/2);
+  c2.fillStyle='white';c2.font='bold 50px Arial';c2.textAlign='center';c2.textBaseline='middle';
+  c2.fillText("État D'avancement du projet TIDDAS",0,0);
+  c2.restore();
+  c2.save();c2.translate(W-TBW/2,H*0.62);c2.rotate(-Math.PI/2);
+  c2.fillStyle='white';c2.font='34px Arial';c2.textAlign='center';c2.textBaseline='middle';
+  c2.fillText('-- au '+dateStr,0,0);
+  c2.restore();
+
+  // Left chart panel — VERTICAL bars as in original
+  const CX=22,CY=50,CW=240,CH=H-100;
+  c2.fillStyle='white';c2.fillRect(CX,CY,CW,CH);
+  c2.strokeStyle='#bbb';c2.lineWidth=2;c2.strokeRect(CX,CY,CW,CH);
+
+  // Panel title
+  c2.fillStyle=BL;c2.fillRect(CX,CY,CW,44);
+  c2.fillStyle='white';c2.font='bold 14px Arial';c2.textAlign='center';c2.textBaseline='middle';
+  c2.fillText("Etat D'avancement",CX+CW/2,CY+14);
+  c2.fillText("Global du projet en (%)",CX+CW/2,CY+32);
+
+  // Horizontal axis (0–100 on X)
+  const aX=CX+52,aW=CW-62,aBot=CY+CH-52;
+  c2.strokeStyle='#e8e8e8';c2.lineWidth=1;
+  [0,20,40,60,80,100].forEach(v=>{
+    const x=aX+(v/100)*aW;
+    c2.beginPath();c2.moveTo(x,CY+44);c2.lineTo(x,aBot);c2.stroke();
+    c2.fillStyle='#666';c2.font='18px Arial';c2.textAlign='center';c2.textBaseline='top';
+    c2.fillText(v,x,aBot+4);
+  });
+  c2.fillStyle='#777';c2.font='18px Arial';c2.textAlign='center';
+  c2.fillText('Avancement (%)',CX+CW/2,aBot+28);
+
+  // 3 bars
+  const bars=[{lbl:'Prise de vue',pct:pdvPct,col:G},{lbl:'Levé RTK',pct:rtkPct,col:OR},{lbl:'Traitement',pct:0,col:'#d0d0d0'}];
+  const bH=100,bSp=36,bStart=CY+56;
+  bars.forEach((b,i)=>{
+    const by=bStart+i*(bH+bSp);
+    c2.save();c2.translate(CX+24,by+bH/2);c2.rotate(-Math.PI/2);
+    c2.fillStyle='#333';c2.font='20px Arial';c2.textAlign='center';c2.textBaseline='middle';
+    c2.fillText(b.lbl,0,0);c2.restore();
+    c2.fillStyle='#e0e0e0';c2.fillRect(aX,by,aW,bH);
+    if(b.pct>0){c2.fillStyle=b.col;c2.fillRect(aX,by,aW*b.pct/100,bH);}
+    c2.strokeStyle='#bbb';c2.lineWidth=1;c2.strokeRect(aX,by,aW,bH);
+    c2.fillStyle='#111';c2.font='bold 24px Arial';c2.textAlign='center';c2.textBaseline='middle';
+    c2.fillText(b.pct+' %',aX+aW/2,by+bH/2);
+  });
+
+  // Info box
+  const IX=CX+4,IY=bStart+3*(bH+bSp)+8,IW=CW-8;
+  const infoH=290;
+  c2.fillStyle='#fffbf0';c2.fillRect(IX,IY,IW,infoH);
+  c2.strokeStyle='#d0a020';c2.lineWidth=1.5;c2.strokeRect(IX,IY,IW,infoH);
+  const infos=[
+    {t:'Superficie globale :',v:totalHa.toLocaleString('fr-FR')+' ha',tc:'#333'},
+    {t:'Superficie Réalisée :',v:surfReal.toLocaleString('fr-FR')+' ha',tc:G},
+    {t:'Superficie Restante :',v:surfRest.toLocaleString('fr-FR')+' ha',tc:RD},
+    {t:'Jours rest. PDV :',v:jPDV+' jours',tc:RD},
+    {t:'Jours rest. RTK :',v:jRTK+' jours',tc:RD},
+  ];
+  let iy2=IY+24;
+  infos.forEach(l=>{
+    c2.fillStyle='#555';c2.font='bold 18px Arial';c2.textAlign='left';c2.textBaseline='top';
+    c2.fillText(l.t,IX+8,iy2);
+    c2.fillStyle=l.tc;c2.font='18px Arial';c2.fillText(l.v,IX+8,iy2+20);
+    iy2+=48;
+  });
+
+  // Légende
+  const LegY=IY+infoH+10;
+  [[G,'Réalisé'],[OR,'En cours']].forEach(([col,lbl],i)=>{
+    const ly=LegY+i*32;
+    c2.fillStyle=col;c2.fillRect(IX+8,ly,22,22);
+    c2.strokeStyle='#aaa';c2.lineWidth=1;c2.strokeRect(IX+8,ly,22,22);
+    c2.fillStyle='#333';c2.font='18px Arial';c2.textBaseline='middle';c2.fillText(lbl,IX+36,ly+11);
+  });
+
+  // ── ZONE GRID : 10 colonnes fixes, même structure que l'original ──
+  const COLS=10;
+  const GX=CX+CW+18,GW=W-TBW-GX-18;
+  const GY=50,GH=H-100;
+  const rows=Math.ceil(n/COLS);
+  const cW=GW/COLS,cH=GH/rows;
+
+  ids.forEach((id,idx)=>{
+    const z=zones[id];
+    const col=idx%COLS,row=Math.floor(idx/COLS);
+    const cx=GX+col*cW,cy=GY+row*cH;
+    const done=z.pdv==='done'&&z.rtk==='done';
+    const inp=!done&&(z.pdv!=='todo'||z.rtk!=='todo');
+
+    // Cell
+    c2.fillStyle='white';c2.fillRect(cx,cy,cW,cH);
+    c2.strokeStyle='#c8c8c8';c2.lineWidth=0.8;c2.strokeRect(cx,cy,cW,cH);
+
+    // Header band
+    const hH=Math.max(16,cH*0.30);
+    c2.fillStyle=done?'#c6efce':inp?'#ffeb9c':'#dce6f1';
+    c2.fillRect(cx,cy,cW,hH);
+    // Header border bottom
+    c2.strokeStyle=done?G:inp?OR:'#9ab4d0';
+    c2.lineWidth=1.5;
+    c2.beginPath();c2.moveTo(cx,cy+hH);c2.lineTo(cx+cW,cy+hH);c2.stroke();
+
+    // Zone name in header
+    const fs=Math.max(9,Math.min(15,cW*0.11));
+    c2.fillStyle='#00206e';c2.font=`bold ${fs}px Arial`;
+    c2.textAlign='center';c2.textBaseline='middle';
+    c2.fillText(id,cx+cW/2,cy+hH/2);
+
+    // 2 task rows
+    const taskH=(cH-hH)/2;
+    [{lbl:'Prise de vue',val:z.pdv},{lbl:'Levé RTK',val:z.rtk}].forEach((t,ti)=>{
+      const ty=cy+hH+ti*taskH;
+      const midY=ty+taskH/2;
+
+      // separator between tasks
+      if(ti===1){
+        c2.strokeStyle='#eeeeee';c2.lineWidth=0.5;
+        c2.beginPath();c2.moveTo(cx+2,ty);c2.lineTo(cx+cW-2,ty);c2.stroke();
+      }
+
+      // Radio button circle
+      const r=Math.max(4,Math.min(7,cW*0.045));
+      const dotX=cx+6+r,dotY=midY;
+      c2.beginPath();c2.arc(dotX,dotY,r,0,Math.PI*2);
+      if(t.val==='done'){c2.fillStyle=G;c2.fill();}
+      else if(t.val==='inprog'){c2.fillStyle=OR;c2.fill();}
+      else{c2.fillStyle='white';c2.fill();c2.strokeStyle='#aaa';c2.lineWidth=0.8;c2.stroke();}
+
+      // Label
+      const lfs=Math.max(7,Math.min(12,cW*0.085));
+      c2.fillStyle='#444';c2.font=`${lfs}px Arial`;
+      c2.textAlign='left';c2.textBaseline='middle';
+      c2.fillText(t.lbl,dotX+r+3,dotY);
+    });
+  });
+
+  // ── Assemble PDF ──
+  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  doc.addImage(cv1.toDataURL('image/jpeg',0.93),'JPEG',0,0,210,297);
+  doc.addPage('a4','portrait');
+  doc.addImage(cv2.toDataURL('image/jpeg',0.93),'JPEG',0,0,210,297);
+  doc.save('Etat_avancement_TIDDAS_'+today.toISOString().split('T')[0]+'.pdf');
+  toast('PDF généré : carte + tableau ✔');
+}
+
+// Leaflet tooltip style
+const _s=document.createElement('style');
+_s.textContent='.kml-tt{background:#161b22;border:1px solid #30363d;color:#e6edf3;font-family:monospace;font-size:11px;padding:3px 8px;border-radius:4px;box-shadow:none}';
+document.head.appendChild(_s);
+</script>
+</body>
+</html>
